@@ -257,9 +257,14 @@ function renderRun(){
   if(t&&t.finished){
     h+='<div class="finished"><b>Trip done</b><p style="margin:4px 0 0">Started '+hm(t.start)+', finished '+hm(t.finished)+' · '+dur(t.finished-t.start)+' total. It’s saved in the trip log.</p></div>';
   }
+  if(t&&!t.finished&&t.phase==='here'&&!t.at){
+    for(var q=t.events.length-1;q>=0;q--){var e2=t.events[q],kp=String(e2.key).split(':');
+      if(e2.kind==='Arrived'&&kp.length===2){t.at={stop:e2.stop,key:e2.key};if(+kp[1]===step&&step<o.legs.length-1){step++;ui.steps[stepKey(r)]=step;}break;}}
+    save();
+  }
   if(t&&!t.finished){
     var br=onBreak(t),ll=lastLeftTime(t);
-    h+='<div class="status on"><p class="big">'+(br?'On a break at '+esc(br.stop)+' · '+dur(Date.now()-br.t):t.phase==='here'?'At '+esc(o.legs[step].title):'Driving'+(ll?' · '+dur(Date.now()-ll)+' since your last stop':''))+'</p>'+
+    h+='<div class="status on"><p class="big">'+(br?'On a break at '+esc(br.stop)+' · '+dur(Date.now()-br.t):t.phase==='here'?'At '+esc(t.at?t.at.stop:o.legs[step].title):'Driving'+(ll?' · '+dur(Date.now()-ll)+' since your last stop':''))+'</p>'+
       '<p class="muted">Trip started '+hm(t.start)+'</p>'+(saves?'':'<p class="warn">This phone isn’t saving. Email the log before closing.</p>')+
       '<div class="row"><button class="sb" data-act="undo">Undo last tap</button><button class="sb" data-act="end">End trip</button></div></div>';
     if(!br&&t.phase!=='here'&&ll&&Date.now()-ll>BREAK_MIN*60e3){
@@ -267,8 +272,7 @@ function renderRun(){
       h+='<div class="nudge"><b>Time to stretch your legs</b>You’ve been driving '+dur(Date.now()-ll)+'.'+(nb?' Next break: '+esc(nb.title.replace(/^Break:\s*/,''))+'.':' Pull into the next rest area for 5–10 minutes.')+'</div>';
     }
   } else if(!t){
-    h+='<div class="status"><p>Check your routes first if you like: Navigate just opens Maps. Tap <b>Start trip</b> when you pull out.</p>'+(saves?'':'<p class="warn">This phone isn’t saving taps. Email the log before you close the page.</p>')+
-      '<div class="row"><button class="primary" style="margin-top:0;background:var(--sign);color:var(--sign-fg)" data-act="start">Start trip<small>Logs the time you leave</small></button></div></div>';
+    h+='<div class="status"><p>When you pull out, tap <b>Start trip &amp; navigate</b> on your first stop. Want to compare routes first? <b>Just check the route</b> opens Maps without logging anything.</p>'+(saves?'':'<p class="warn">This phone isn’t saving taps. Email the log before you close the page.</p>')+'</div>';
   }
   r.rules.forEach(function(x){if(!(r.orders.length>1&&/order/i.test(x.title)))h+=rule(x);});
   if((r.id==='ct'||r.id==='ny')&&!r.rules.some(function(x){return !x.ok;}))h+=rule(DATA.rule); // NY/CT parkway ban
@@ -280,7 +284,7 @@ function renderRun(){
     var rt=routeFor(r,o,i);
     h+='<section class="step'+(isCur?' cur':'')+(isDone&&!isCur?' done':'')+'" id="step-'+i+'">';
     h+='<button class="head" data-act="peek" data-i="'+i+'" aria-expanded="'+open+'"><span class="n">'+(isDone&&!isCur?'✓':esc(leg.n))+'</span><span class="to">'+
-      (isCur?'<span class="tag">'+(t&&t.phase==='here'?'You’re here':'Next stop')+'</span>':'')+
+      (isCur?'<span class="tag">Next stop</span>':'')+
       '<strong>'+esc(leg.title)+'</strong><small>'+esc(leg.routes[0].small)+'</small></span>'+(isCur?'':'<span class="chev">'+(open?'−':'＋')+'</span>')+'</button>';
     if(open){
       h+='<div class="body">';
@@ -288,7 +292,13 @@ function renderRun(){
         h+='<div class="tabs" role="group" aria-label="Route">'+leg.routes.map(function(x){return '<button data-act="route" data-i="'+i+'" data-label="'+esc(x.label)+'" aria-pressed="'+(x===rt)+'">'+(x.label==='Main'?'Main way':'Backup '+esc(x.label))+'</button>';}).join('')+'</div>';
         h+='<p class="altnote">'+(rt.label==='Main'?'Before you leave, open the backups too and compare times in Maps. If one saves 15+ min, switch.':'<b>'+esc(rt.name)+'.</b> '+esc(rt.small))+'</p>';
       }
-      h+='<a class="nav" href="'+esc(fromHere(rt.href))+'" target="_blank" rel="noopener" data-act="nav" data-i="'+i+'">Navigate'+(rt.label!=='Main'?' (backup '+esc(rt.label)+')':'')+' ›</a><p class="altnote" style="margin-top:-6px!important">Starts from where you are now.</p>';
+      var live=t&&!t.finished,mode=!isCur?'look':!t?'startnav':(live&&t.phase==='here')?'leavenav':live?'nav':'look';
+      var bk=rt.label!=='Main'?' (backup '+esc(rt.label)+')':'';
+      var navLabel=mode==='startnav'?'Start trip &amp; navigate'+bk:mode==='leavenav'?'Leave '+esc(t.at?t.at.stop:'')+' &amp; navigate'+bk:mode==='nav'?'Navigate'+bk:'Open in Maps'+bk;
+      h+='<a class="nav" href="'+esc(fromHere(rt.href))+'" target="_blank" rel="noopener" data-act="'+(mode==='look'?'nav':mode)+'" data-i="'+i+'">'+navLabel+' ›</a>';
+      h+='<p class="altnote" style="margin-top:-6px!important">'+(mode==='startnav'?'Logs your start time and opens Maps from where you are. ':mode==='leavenav'?'Logs the time you leave and opens Maps from where you are. ':'Opens Maps from where you are. Nothing is logged. ')+
+        (mode==='startnav'||mode==='leavenav'?'<a href="'+esc(fromHere(rt.href))+'" target="_blank" rel="noopener" data-act="nav" data-i="'+i+'">Just check the route</a> (logs nothing)':'')+'</p>';
+      if(isCur&&mode==='nav')h+='<button class="primary" style="margin:0 0 12px" data-act="arrive" data-i="'+i+'">'+(i===o.legs.length-1?'I’m back. Finish the trip':'I’m at '+esc(leg.title))+'<small>Logs your arrival time</small></button>';
       var inf=rt.info;
       if(inf){if(rt.label==='Main'||!/^(Backup|On backup)/.test(inf.addr))h+='<p class="addr">'+esc(inf.addr)+'</p>';
         inf.via.forEach(function(v){h+='<p class="via">'+v+'</p>';});inf.avoid.forEach(function(v){h+='<p class="avoid">'+esc(v)+'</p>';});}
@@ -300,14 +310,7 @@ function renderRun(){
           (isCur&&t&&!t.finished&&t.phase!=='here'?'<button class="brkbtn'+(on?' on':'')+'" data-act="brk" data-i="'+i+'" data-b="'+bi+'">'+(on?'Back on the road':'Pulling in for a break')+'</button>':'')+'</div>';
       });
       leg.extra.forEach(function(x){h+='<div class="extra"><p class="addr">'+esc(x.addr)+'</p>'+x.via.map(function(v){return '<p class="via">'+v+'</p>';}).join('')+x.avoid.map(function(v){return '<p class="avoid">'+esc(v)+'</p>';}).join('')+'</div>';});
-      if(isCur){
-        var last=i===o.legs.length-1,next=o.legs[i+1];
-        if(!t||t.phase!=='here'){
-          h+='<button class="primary" data-act="arrive" data-i="'+i+'">'+(last?'I’m back. Finish the trip':'I’m at '+esc(leg.title))+'<small>Logs the time'+(t?'':' (you didn’t tap Start trip, so this starts it)')+'</small></button>';
-        }else{
-          h+='<button class="primary" data-act="leave" data-i="'+i+'">Leaving now<small>Next: '+esc(next.title)+'</small></button>';
-        }
-      }else if(!(t&&t.finished)){
+      if(!isCur&&!(t&&t.finished)){
         h+='<button class="linkbtn" data-act="jump" data-i="'+i+'">Make this my current stop</button>';
       }
       h+='</div>';
@@ -336,26 +339,26 @@ document.addEventListener('click',function(e){
   if(act==='route'){ui.routes[r.id+'/'+o.id+'/'+i]=el.dataset.label;save();render();return;}
   if(act==='nav'){ // let the link open Maps in its own tab/app; this page stays put
     save();return;}
-  if(act==='start'){t=startTrip(r);ui.steps[stepKey(r)]=0;openPeek=null;save();syncHash(false);render();scrollCur();toast('Trip started '+hm(t.start));return;}
+  // The Maps link opens by itself; these just log the time. Re-render after the tap so the link isn't swapped out mid-click.
+  if(act==='startnav'){t=startTrip(r);save();syncHash(false);setTimeout(render,60);toast('Trip started '+hm(t.start));return;}
+  if(act==='leavenav'){if(t.at)logEv(t,t.at.stop,t.at.key,'Left');delete t.at;t.phase='drive';save();setTimeout(render,60);toast('Left '+hm(Date.now()));return;}
   if(act==='arrive'){if(!t)t=startTrip(r);var leg=o.legs[i];var b=onBreak(t);if(b)logEv(t,b.stop,b.key,'Left');
     logEv(t,leg.title,legKey(o,i),'Arrived');
     if(i===o.legs.length-1){t.finished=Date.now();t.done=true;t.phase='done';
       // keep the finished trip visible on this page
-      t.done=true;ui.lastDone=r.id;}else t.phase='here';
-    save();syncHash(false);render();toast('Arrived '+hm(Date.now()));return;}
-  if(act==='leave'){var lg=o.legs[i];logEv(t,lg.title,legKey(o,i),'Left');t.phase='drive';ui.steps[stepKey(r)]=i+1;openPeek=null;
-    save();syncHash(false);render();scrollCur();toast('Left '+hm(Date.now()));return;}
+      t.done=true;ui.lastDone=r.id;}else{t.phase='here';t.at={stop:leg.title,key:legKey(o,i)};ui.steps[stepKey(r)]=i+1;openPeek=null;}
+    save();syncHash(false);render();scrollCur();toast('Arrived '+hm(Date.now()));return;}
   if(act==='brk'){var bi=+el.dataset.b,bk=legKey(o,i)+':b'+bi,bb=routeFor(r,o,i).breaks[bi],name=bb.title.replace(/^Break:\s*/,'').replace(/^[+0-9:hm ]+·\s*/,'').replace(/^About every [^·]+·\s*/,'').replace(/^Every [^·]+·\s*/,'');
     var on=onBreak(t);if(on&&on.key===bk){logEv(t,on.stop,bk,'Left');toast('Back on the road');}
     else{if(on)logEv(t,on.stop,on.key,'Left');logEv(t,name,bk,'Arrived');toast('Break started '+hm(Date.now()));}
     save();render();return;}
   if(act==='undo'){if(t.finished){delete t.finished;t.done=false;}var ev=t.events.pop();if(ev){var parts=String(ev.key).split(':'),li=+parts[1],isBrk=parts.length>2;
-      if(!isBrk&&!isNaN(li)){if(ev.kind==='Left'){ui.steps[stepKey(r)]=li;t.phase='here';}else{t.phase='drive';}}}
+      if(!isBrk&&!isNaN(li)){if(ev.kind==='Left'){t.phase='here';t.at={stop:ev.stop,key:ev.key};}else{ui.steps[stepKey(r)]=li;t.phase='drive';delete t.at;}}}
     else if(confirm('Nothing left to undo. Cancel this trip?')){mem.trips.splice(mem.trips.indexOf(t),1);}
     save();syncHash(false);render();toast('Undone');return;}
   if(act==='end'){if(!confirm('End this trip? It stays in the trip log.'))return;t.done=true;t.finished=Date.now();save();render();return;}
   if(act==='restart'){ui.steps[stepKey(r)]=0;var ft=lastFinished(r.id);if(ft)ft.cleared=true;openPeek=null;save();syncHash(false);render();window.scrollTo(0,0);return;}
-  if(act==='jump'){if(t&&!t.finished&&!confirm('Make '+o.legs[i].title+' your current stop?'))return;ui.steps[stepKey(r)]=i;if(t)t.phase='drive';openPeek=null;save();syncHash(false);render();scrollCur();return;}
+  if(act==='jump'){if(t&&!t.finished&&!confirm('Make '+o.legs[i].title+' your current stop?'))return;ui.steps[stepKey(r)]=i;if(t){t.phase='drive';delete t.at;}openPeek=null;save();syncHash(false);render();scrollCur();return;}
 });
 
 // A finished trip is "done" in the log, but the run page shows its summary until you restart.
