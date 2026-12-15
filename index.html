@@ -97,6 +97,9 @@ details.box li{margin-bottom:6px}
 .head small{display:block;font-size:.88rem;color:var(--muted)}
 .head .chev{flex:none;color:var(--muted);font-weight:800}
 .step.done{opacity:.72}
+.step.now{border:2px solid var(--sign)}
+.step.now .tag{color:var(--sign)}
+@media (prefers-color-scheme:dark){.step.now .tag{color:#7fd8a5}}
 .step.done .n{background:var(--sign);border-color:var(--sign);color:var(--sign-fg)}
 .step.cur{border:3px solid var(--sign);box-shadow:0 2px 10px rgba(0,0,0,.08)}
 .step.cur>.head{background:var(--sign);color:var(--sign-fg);min-height:76px}
@@ -194,13 +197,16 @@ function go(rid){view.run=rid;openPeek=null;syncHash(true);render();window.scrol
 function scrollCur(){var c=document.querySelector('.step.cur');if(c)c.scrollIntoView({block:'start',behavior:'smooth'});}
 
 /* ---------- logging ---------- */
-function startTrip(r){var t=cur(r.id);if(t)t.done=true;t={run:r.id,order:ui.orders[r.id]||r.orders[0].id,start:Date.now(),events:[],phase:'drive'};mem.trips.push(t);return t;}
+function startTrip(r){var t=cur(r.id);if(t)t.done=true;t={run:r.id,order:ui.orders[r.id]||r.orders[0].id,start:Date.now(),events:[],v3:true};mem.trips.push(t);return t;}
 function logEv(t,stop,key,kind){t.events.push({stop:stop,key:key,kind:kind,t:Date.now()});}
 function lastLeftTime(t){for(var i=t.events.length-1;i>=0;i--){if(t.events[i].kind==='Left')return t.events[i].t;if(t.events[i].kind==='Arrived')return null;}return t.start;}
 function onBreak(t){var e=t.events[t.events.length-1];return e&&e.kind==='Arrived'&&/^b/.test(String(e.key).split(':').pop())?e:null;}
 
-function segs(tr){var out=[],prev={stop:'Start',kind:'Left',t:tr.start};
+function segs(tr){var out=[],prev={stop:'Start',kind:'Left',t:tr.start},place='Start',placeT=tr.start;
   tr.events.forEach(function(ev){
+    var isB=String(ev.key).split(':').length>2;
+    if(ev.kind==='Left'&&!isB&&prev.kind==='Left'){out.push({label:place+' → done at '+ev.stop+' (drive + store)',ms:ev.t-placeT,ev:ev,whole:true});prev=ev;place=ev.stop;placeT=ev.t;return;}
+    if(!isB&&ev.kind==='Left'){place=ev.stop;placeT=ev.t;}
     var label=(prev.kind==='Left'&&ev.kind==='Arrived')?'Drive: '+prev.stop+' → '+ev.stop:(prev.kind==='Arrived'&&ev.kind==='Left'&&prev.stop===ev.stop)?'Stopped at '+ev.stop:prev.kind+' '+prev.stop+' → '+ev.kind+' '+ev.stop;
     out.push({label:label,ms:ev.t-prev.t,ev:ev});prev=ev;});
   return out;}
@@ -245,34 +251,38 @@ function legKey(o,i){return o.id+':'+i;}
 function fromHere(u){return u.replace(/^(https:\/\/www\.google\.com\/maps\/dir\/)[^\/]*\//,'$1/');}
 
 function renderRun(){
-  var r=run(view.run),o=orderOf(r,ui.orders[r.id]),step=getStep(r),t=cur(r.id);
-  if(step>=o.legs.length)step=o.legs.length-1;
+  var r=run(view.run),o=orderOf(r,ui.orders[r.id]),t=cur(r.id),live=t&&!t.finished;
+  // Trips saved by earlier versions: convert to "step = next stop to navigate to".
+  if(live&&!t.v3){
+    var s0=getStep(r);
+    if(t.phase==='here'&&!t.at){for(var q=t.events.length-1;q>=0;q--){var e2=t.events[q],kp=String(e2.key).split(':');
+      if(e2.kind==='Arrived'&&kp.length===2){t.at={stop:e2.stop,key:e2.key};if(+kp[1]===s0)s0++;break;}}}
+    if(t.phase!=='here')s0++;
+    ui.steps[stepKey(r)]=Math.min(s0,o.legs.length);t.v3=true;delete t.at;delete t.phase;save();
+  }
+  var step=getStep(r);if(!live&&step>=o.legs.length)step=o.legs.length-1;
+  var head=live?step-1:-1, headLeg=head>=0?o.legs[head]:null;
   var h='<div class="top"><button class="back" data-act="home">← All runs</button></div>';
   h+='<h2>'+esc(r.title)+'</h2><p class="meta">'+r.meta+'</p>';
   if(r.orders.length>1){
     h+='<div class="seg" role="group" aria-label="Stop order">'+r.orders.map(function(x){return '<button data-act="order" data-order="'+x.id+'" aria-pressed="'+(x.id===o.id)+'">'+esc(shortOrder(x))+'</button>';}).join('')+'</div>';
     h+='<p class="segnote">'+(o.desc||'Stops in this order: '+o.legs.map(function(l){return esc(l.title);}).join(', ')+'.')+'</p>';
   }
-  // trip status
   if(t&&t.finished){
     h+='<div class="finished"><b>Trip done</b><p style="margin:4px 0 0">Started '+hm(t.start)+', finished '+hm(t.finished)+' · '+dur(t.finished-t.start)+' total. It’s saved in the trip log.</p></div>';
   }
-  if(t&&!t.finished&&t.phase==='here'&&!t.at){
-    for(var q=t.events.length-1;q>=0;q--){var e2=t.events[q],kp=String(e2.key).split(':');
-      if(e2.kind==='Arrived'&&kp.length===2){t.at={stop:e2.stop,key:e2.key};if(+kp[1]===step&&step<o.legs.length-1){step++;ui.steps[stepKey(r)]=step;}break;}}
-    save();
-  }
-  if(t&&!t.finished){
-    var br=onBreak(t),ll=lastLeftTime(t);
-    h+='<div class="status on"><p class="big">'+(br?'On a break at '+esc(br.stop)+' · '+dur(Date.now()-br.t):t.phase==='here'?'At '+esc(t.at?t.at.stop:o.legs[step].title):'Driving'+(ll?' · '+dur(Date.now()-ll)+' since your last stop':''))+'</p>'+
-      '<p class="muted">Trip started '+hm(t.start)+'</p>'+(saves?'':'<p class="warn">This phone isn’t saving. Email the log before closing.</p>')+
-      '<div class="row"><button class="sb" data-act="undo">Undo last tap</button><button class="sb" data-act="end">End trip</button></div></div>';
-    if(!br&&t.phase!=='here'&&ll&&Date.now()-ll>BREAK_MIN*60e3){
-      var nb=routeFor(r,o,step).breaks[0];
-      h+='<div class="nudge"><b>Time to stretch your legs</b>You’ve been driving '+dur(Date.now()-ll)+'.'+(nb?' Next break: '+esc(nb.title.replace(/^Break:\s*/,''))+'.':' Pull into the next rest area for 5–10 minutes.')+'</div>';
+  if(live&&headLeg){
+    var br=onBreak(t),ll=lastLeftTime(t),hr=routeFor(r,o,head);
+    h+='<div class="status on"><p class="big">'+(br?'On a break at '+esc(br.stop)+' · '+dur(Date.now()-br.t):(/^Back to /.test(headLeg.title)?'Heading '+esc(headLeg.title.replace(/^Back/,'back')):'Heading to or at '+esc(headLeg.title)))+'</p>'+
+      '<p class="muted">'+(ll&&!br&&ll!==t.start?'Left your last stop at '+hm(ll)+' · trip started ':'Trip started ')+hm(t.start)+'</p>'+(saves?'':'<p class="warn">This phone isn’t saving. Email the log before closing.</p>')+
+      '<div class="row"><a class="sb" style="display:inline-flex;align-items:center;text-decoration:none" href="'+esc(fromHere(hr.href))+'" target="_blank" rel="noopener" data-act="nav">Reopen directions</a>'+
+      '<button class="sb" data-act="undo">Undo last tap</button><button class="sb" data-act="end">End trip</button></div></div>';
+    if(!br&&ll&&Date.now()-ll>BREAK_MIN*60e3&&Date.now()-ll<5*3600e3){
+      var nb=hr.breaks[0];
+      h+='<div class="nudge"><b>Time to stretch your legs?</b>It’s been '+dur(Date.now()-ll)+' since you left.'+(nb?' Break on this leg: '+esc(nb.title.replace(/^Break:\s*/,''))+'.':' Pull into the next rest area for 5–10 minutes.')+'</div>';
     }
   } else if(!t){
-    h+='<div class="status"><p>When you pull out, tap <b>Start trip &amp; navigate</b> on your first stop. Want to compare routes first? <b>Just check the route</b> opens Maps without logging anything.</p>'+(saves?'':'<p class="warn">This phone isn’t saving taps. Email the log before you close the page.</p>')+'</div>';
+    h+='<div class="status"><p>When you pull out, tap <b>Start trip &amp; navigate</b> on your first stop. After each store, open this again in the van and tap <b>Done at … &amp; navigate</b>. Want to compare routes first? <b>Just check the route</b> logs nothing.</p>'+(saves?'':'<p class="warn">This phone isn’t saving taps. Email the log before you close the page.</p>')+'</div>';
   }
   r.rules.forEach(function(x){if(!(r.orders.length>1&&/order/i.test(x.title)))h+=rule(x);});
   if((r.id==='ct'||r.id==='ny')&&!r.rules.some(function(x){return !x.ok;}))h+=rule(DATA.rule); // NY/CT parkway ban
@@ -280,11 +290,11 @@ function renderRun(){
   o.legs.forEach(function(leg,i){
     if(leg.day)h+='<h3 class="day">'+esc(leg.day)+'</h3>';
     if(leg.dayline)h+='<p class="dayline">'+leg.dayline+'</p>';
-    var isCur=i===step&&!(t&&t.finished),isDone=i<step||(t&&t.finished),open=isCur||openPeek===i;
+    var fin=t&&t.finished,isCur=!fin&&i===step,isHead=live&&i===head,isDone=fin||(live&&i<head),open=isCur||openPeek===i;
     var rt=routeFor(r,o,i);
-    h+='<section class="step'+(isCur?' cur':'')+(isDone&&!isCur?' done':'')+'" id="step-'+i+'">';
-    h+='<button class="head" data-act="peek" data-i="'+i+'" aria-expanded="'+open+'"><span class="n">'+(isDone&&!isCur?'✓':esc(leg.n))+'</span><span class="to">'+
-      (isCur?'<span class="tag">Next stop</span>':'')+
+    h+='<section class="step'+(isCur?' cur':'')+(isHead?' now':'')+(isDone?' done':'')+'" id="step-'+i+'">';
+    h+='<button class="head" data-act="peek" data-i="'+i+'" aria-expanded="'+open+'"><span class="n">'+(isDone?'✓':esc(leg.n))+'</span><span class="to">'+
+      (isCur?'<span class="tag">Next stop</span>':isHead?'<span class="tag">Heading to or at</span>':'')+
       '<strong>'+esc(leg.title)+'</strong><small>'+esc(leg.routes[0].small)+'</small></span>'+(isCur?'':'<span class="chev">'+(open?'−':'＋')+'</span>')+'</button>';
     if(open){
       h+='<div class="body">';
@@ -292,32 +302,30 @@ function renderRun(){
         h+='<div class="tabs" role="group" aria-label="Route">'+leg.routes.map(function(x){return '<button data-act="route" data-i="'+i+'" data-label="'+esc(x.label)+'" aria-pressed="'+(x===rt)+'">'+(x.label==='Main'?'Main way':'Backup '+esc(x.label))+'</button>';}).join('')+'</div>';
         h+='<p class="altnote">'+(rt.label==='Main'?'Before you leave, open the backups too and compare times in Maps. If one saves 15+ min, switch.':'<b>'+esc(rt.name)+'.</b> '+esc(rt.small))+'</p>';
       }
-      var live=t&&!t.finished,mode=!isCur?'look':!t?'startnav':(live&&t.phase==='here')?'leavenav':live?'nav':'look';
-      var bk=rt.label!=='Main'?' (backup '+esc(rt.label)+')':'';
-      var navLabel=mode==='startnav'?'Start trip &amp; navigate'+bk:mode==='leavenav'?'Leave '+esc(t.at?t.at.stop:'')+' &amp; navigate'+bk:mode==='nav'?'Navigate'+bk:'Open in Maps'+bk;
-      h+='<a class="nav" href="'+esc(fromHere(rt.href))+'" target="_blank" rel="noopener" data-act="'+(mode==='look'?'nav':mode)+'" data-i="'+i+'">'+navLabel+' ›</a>';
-      h+='<p class="altnote" style="margin-top:-6px!important">'+(mode==='startnav'?'Logs your start time and opens Maps from where you are. ':mode==='leavenav'?'Logs the time you leave and opens Maps from where you are. ':'Opens Maps from where you are. Nothing is logged. ')+
-        (mode==='startnav'||mode==='leavenav'?'<a href="'+esc(fromHere(rt.href))+'" target="_blank" rel="noopener" data-act="nav" data-i="'+i+'">Just check the route</a> (logs nothing)':'')+'</p>';
-      if(isCur&&mode==='nav')h+='<button class="primary" style="margin:0 0 12px" data-act="arrive" data-i="'+i+'">'+(i===o.legs.length-1?'I’m back. Finish the trip':'I’m at '+esc(leg.title))+'<small>Logs your arrival time</small></button>';
+      var bk=rt.label!=='Main'?' (backup '+esc(rt.label)+')':'',href=esc(fromHere(rt.href));
+      var mode=isCur?(live&&headLeg?'leavenav':'startnav'):isHead?'nav':'look';
+      var navLabel=mode==='startnav'?'Start trip &amp; navigate'+bk:mode==='leavenav'?'Done at '+esc(headLeg.title)+' &amp; navigate'+bk:mode==='nav'?'Reopen directions'+bk:'Open in Maps'+bk;
+      h+='<a class="nav" href="'+href+'" target="_blank" rel="noopener" data-act="'+(mode==='look'?'nav':mode)+'" data-i="'+i+'">'+navLabel+' ›</a>';
+      h+='<p class="altnote" style="margin-top:-6px!important">'+(mode==='startnav'?'Logs your start time and opens Maps from where you are. ':mode==='leavenav'?'Marks '+esc(headLeg.title)+' finished, logs the time, and opens Maps from where you are. ':'Opens Maps from where you are. Nothing is logged. ')+
+        (mode==='startnav'||mode==='leavenav'?'<a href="'+href+'" target="_blank" rel="noopener" data-act="nav" data-i="'+i+'">Just check the route</a> (logs nothing)':'')+'</p>';
       var inf=rt.info;
       if(inf){if(rt.label==='Main'||!/^(Backup|On backup)/.test(inf.addr))h+='<p class="addr">'+esc(inf.addr)+'</p>';
         inf.via.forEach(function(v){h+='<p class="via">'+v+'</p>';});inf.avoid.forEach(function(v){h+='<p class="avoid">'+esc(v)+'</p>';});}
       else if(rt.label!=='Main'){h+='<p class="via">Follow the Maps route. The pins in the link keep you on legal roads.</p>';}
-      var br2=t&&!t.finished?onBreak(t):null;
+      var br2=live?onBreak(t):null;
       rt.breaks.forEach(function(b,bi){
-        var bk=legKey(o,i)+':b'+bi,on=br2&&br2.key===bk;
+        var bkey=legKey(o,i)+':b'+bi,on=br2&&br2.key===bkey;
         h+='<div class="brk"><p class="bt"><span class="pin">P</span><span><strong>'+esc(b.title)+'</strong><small>'+esc(b.small)+'</small></span></p><p>'+b.text+'</p>'+
-          (isCur&&t&&!t.finished&&t.phase!=='here'?'<button class="brkbtn'+(on?' on':'')+'" data-act="brk" data-i="'+i+'" data-b="'+bi+'">'+(on?'Back on the road':'Pulling in for a break')+'</button>':'')+'</div>';
+          (isHead?'<button class="brkbtn'+(on?' on':'')+'" data-act="brk" data-i="'+i+'" data-b="'+bi+'">'+(on?'Back on the road':'Pulling in for a break')+'</button>':'')+'</div>';
       });
       leg.extra.forEach(function(x){h+='<div class="extra"><p class="addr">'+esc(x.addr)+'</p>'+x.via.map(function(v){return '<p class="via">'+v+'</p>';}).join('')+x.avoid.map(function(v){return '<p class="avoid">'+esc(v)+'</p>';}).join('')+'</div>';});
-      if(!isCur&&!(t&&t.finished)){
-        h+='<button class="linkbtn" data-act="jump" data-i="'+i+'">Make this my current stop</button>';
-      }
+      if(!isCur&&!isHead&&!fin)h+='<button class="linkbtn" data-act="jump" data-i="'+i+'">Make this my next stop</button>';
       h+='</div>';
     }
     h+='</section>';
     if(leg.after)leg.after.forEach(function(a){h+='<p class="dayline">'+a+'</p>';});
   });
+  if(live&&step>=o.legs.length)h+='<button class="primary" style="background:var(--sign);color:var(--sign-fg)" data-act="finish">Back at '+esc(headLeg.title.replace(/^Back to\s*/,''))+'. Finish the trip<small>Logs the time you got back</small></button>';
   if(t&&t.finished)h+='<button class="primary" data-act="restart">Start this run again</button>';
   app.innerHTML=h;
 }
@@ -340,25 +348,24 @@ document.addEventListener('click',function(e){
   if(act==='nav'){ // let the link open Maps in its own tab/app; this page stays put
     save();return;}
   // The Maps link opens by itself; these just log the time. Re-render after the tap so the link isn't swapped out mid-click.
-  if(act==='startnav'){t=startTrip(r);save();syncHash(false);setTimeout(render,60);toast('Trip started '+hm(t.start));return;}
-  if(act==='leavenav'){if(t.at)logEv(t,t.at.stop,t.at.key,'Left');delete t.at;t.phase='drive';save();setTimeout(render,60);toast('Left '+hm(Date.now()));return;}
-  if(act==='arrive'){if(!t)t=startTrip(r);var leg=o.legs[i];var b=onBreak(t);if(b)logEv(t,b.stop,b.key,'Left');
-    logEv(t,leg.title,legKey(o,i),'Arrived');
-    if(i===o.legs.length-1){t.finished=Date.now();t.done=true;t.phase='done';
-      // keep the finished trip visible on this page
-      t.done=true;ui.lastDone=r.id;}else{t.phase='here';t.at={stop:leg.title,key:legKey(o,i)};ui.steps[stepKey(r)]=i+1;openPeek=null;}
-    save();syncHash(false);render();scrollCur();toast('Arrived '+hm(Date.now()));return;}
+  // The Maps link opens by itself; these only log. Re-render after the tap so the link isn't swapped out mid-click.
+  if(act==='startnav'){t=startTrip(r);t.v3=true;ui.steps[stepKey(r)]=i+1;openPeek=null;save();syncHash(false);setTimeout(function(){render();window.scrollTo(0,0);},60);toast('Trip started '+hm(t.start));return;}
+  if(act==='leavenav'){var hd=i-1,hl=o.legs[hd],b0=onBreak(t);if(b0)logEv(t,b0.stop,b0.key,'Left');
+    logEv(t,hl.title,legKey(o,hd),'Left');ui.steps[stepKey(r)]=i+1;openPeek=null;save();syncHash(false);setTimeout(function(){render();window.scrollTo(0,0);},60);toast('Done at '+hl.title+' · '+hm(Date.now()));return;}
+  if(act==='finish'){var last=o.legs.length-1,b1=onBreak(t);if(b1)logEv(t,b1.stop,b1.key,'Left');
+    logEv(t,o.legs[last].title,legKey(o,last),'Arrived');t.finished=Date.now();t.done=true;save();render();window.scrollTo(0,0);toast('Trip finished');return;}
   if(act==='brk'){var bi=+el.dataset.b,bk=legKey(o,i)+':b'+bi,bb=routeFor(r,o,i).breaks[bi],name=bb.title.replace(/^Break:\s*/,'').replace(/^[+0-9:hm ]+·\s*/,'').replace(/^About every [^·]+·\s*/,'').replace(/^Every [^·]+·\s*/,'');
     var on=onBreak(t);if(on&&on.key===bk){logEv(t,on.stop,bk,'Left');toast('Back on the road');}
     else{if(on)logEv(t,on.stop,on.key,'Left');logEv(t,name,bk,'Arrived');toast('Break started '+hm(Date.now()));}
     save();render();return;}
-  if(act==='undo'){if(t.finished){delete t.finished;t.done=false;}var ev=t.events.pop();if(ev){var parts=String(ev.key).split(':'),li=+parts[1],isBrk=parts.length>2;
-      if(!isBrk&&!isNaN(li)){if(ev.kind==='Left'){t.phase='here';t.at={stop:ev.stop,key:ev.key};}else{ui.steps[stepKey(r)]=li;t.phase='drive';delete t.at;}}}
-    else if(confirm('Nothing left to undo. Cancel this trip?')){mem.trips.splice(mem.trips.indexOf(t),1);}
+  if(act==='undo'){if(t.finished){delete t.finished;t.done=false;}var ev=t.events.pop();
+    if(ev){var parts=String(ev.key).split(':'),li=+parts[1],isBrk=parts.length>2;
+      if(!isBrk&&!isNaN(li)&&ev.kind==='Left')ui.steps[stepKey(r)]=li+1;}
+    else if(confirm('Nothing left to undo. Cancel this trip?')){mem.trips.splice(mem.trips.indexOf(t),1);ui.steps[stepKey(r)]=0;}
     save();syncHash(false);render();toast('Undone');return;}
   if(act==='end'){if(!confirm('End this trip? It stays in the trip log.'))return;t.done=true;t.finished=Date.now();save();render();return;}
   if(act==='restart'){ui.steps[stepKey(r)]=0;var ft=lastFinished(r.id);if(ft)ft.cleared=true;openPeek=null;save();syncHash(false);render();window.scrollTo(0,0);return;}
-  if(act==='jump'){if(t&&!t.finished&&!confirm('Make '+o.legs[i].title+' your current stop?'))return;ui.steps[stepKey(r)]=i;if(t){t.phase='drive';delete t.at;}openPeek=null;save();syncHash(false);render();scrollCur();return;}
+  if(act==='jump'){if(t&&!t.finished&&!confirm('Make '+o.legs[i].title+' your next stop?'))return;ui.steps[stepKey(r)]=i;openPeek=null;save();syncHash(false);render();scrollCur();return;}
 });
 
 // A finished trip is "done" in the log, but the run page shows its summary until you restart.
