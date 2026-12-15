@@ -1,1 +1,1 @@
-{"version": "20261215-011804", "label": "1.6", "notes": "Install card when opened in a browser (never in the app), and a Share this app button."}
+{"version": "20261215-012310", "label": "1.5.0", "notes": "Install card when opened in a browser (never in the app), and a Share this app button. Version numbers now go up by the size of the change, so this replaces the old v1.6."}
