@@ -1,6 +1,6 @@
 // Offline helper: keeps a copy of the app so it opens without signal.
 // The page is checked with GitHub on every open when online, so updates show up right away.
-const CACHE = 'van-run-v4';
+const CACHE = 'van-run-v5';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

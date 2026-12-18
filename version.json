@@ -1,1 +1,1 @@
-{"version": "20261216-143037", "label": "1.5.1", "notes": "Removed the one-time NY + Moorestown run now that it’s done."}
+{"version": "20261218-073000", "label": "1.6.0", "notes": "Boston run now goes Newbury St, Seaport, Wellesley. Stop header tap fixed."}
